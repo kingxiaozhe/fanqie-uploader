@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- 复刻番茄章节管理页（worker-only mock）。测试通过路径：
+     addInitScript 注入 chrome stub + 跨页 storage 同步，再注入真正的 content/uploader.js 原文
+     （按 manifest 的 "https://fanqienovel.com/main/writer/*" 匹配生效路径走）。 -->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>章节管理（mock）</title>
+</head>
+<body>
+  <h1>章节管理（mock）</h1>
+  <div id="status">INIT</div>
+  <table id="chapTable">
+    <tbody>
+      <tr class="arco-table-tr">
+        <td class="table-title">第 1 章 林川睁眼</td>
+        <td class="time">2026-07-26 10:00</td>
+      </tr>
+      <tr class="arco-table-tr">
+        <td class="table-title">第 2 章 风波初起</td>
+        <td class="time">2026-07-27 10:00</td>
+      </tr>
+    </tbody>
+  </table>
+</body>
+</html>

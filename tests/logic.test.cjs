@@ -40,6 +40,7 @@ eval(extract(up, "computeScheduleStartDate"));
 eval(extract(up, "bumpStartDate"));
 eval(extract(up, "isDailyLimitRejection"));
 eval(extract(up, "rescheduleAfterDailyLimit"));
+eval(extract(up, "shouldSwapSession"));
 eval(extract(pub, "classifyFailure"));
 eval(extract(pub, "detectRiskControl"));
 eval(extract(pub, "pureTitle"));
@@ -261,6 +262,21 @@ ok("过滤: 隐藏文件/目录剔除", !isChapterEntry(".draft/第1章.txt") &&
 ok("过滤: 目录项剔除", !isChapterEntry("chapters/"));
 ok("过滤: 非章节扩展剔除", !isChapterEntry("cover.jpg") && !isChapterEntry("readme"));
 ok("过滤: 反斜杠隐藏目录也剔除", !isChapterEntry("book\\.draft\\001.txt") && isChapterEntry("book\\第1章.txt"));
+
+// ---- 20260726 修复：popup 点击开始后必须刷新页面才上传 ----
+// uploader 缓存 session 拒绝刷新 + background 没主动唤醒 content script：startUpload 标记
+// 死锁在 storage。修法：抽出纯函数 shouldSwapSession 守"会话所有权替换"的不变量。
+// PICKUP_SESSION 处理函数 + 此函数共同保证：旧批 busy/uploading 时拒绝被新批踢掉，
+// 旧批空闲时无脑换上（不变量：同 sessionId 不覆盖保护内存增量）。
+{
+  ok("swap: stored 为空 → 不换",            shouldSwapSession(null,  null,                                                       { busy: false }) === false);
+  ok("swap: 当前 null + 有 stored → 换上",   shouldSwapSession(null,  { sessionId: "s_new" },                                     { busy: false }) === true);
+  ok("swap: 同 sessionId → 不换(保护内存增量)", shouldSwapSession({ sessionId: "s_a" }, { sessionId: "s_a" },               { busy: false }) === false);
+  ok("swap: 新 sessionId + 空闲 → 换上",     shouldSwapSession({ sessionId: "s_a", status: "stopped" }, { sessionId: "s_b" }, { busy: false }) === true);
+  ok("swap: 新 sessionId + busy → 拒绝踢",   shouldSwapSession({ sessionId: "s_a", status: "uploading" }, { sessionId: "s_b" }, { busy: true  }) === false);
+  ok("swap: 新 sessionId + uploading → 拒绝踢", shouldSwapSession({ sessionId: "s_a", status: "uploading" }, { sessionId: "s_b" }, { busy: false }) === false);
+  ok("swap: 完成会话可被覆盖",               shouldSwapSession({ sessionId: "s_a", status: "completed" }, { sessionId: "s_b" }, { busy: false }) === true);
+}
 
 console.log(`\n内容脚本逻辑：${P}/${P + F} 通过`);
 process.exit(F ? 1 : 0);

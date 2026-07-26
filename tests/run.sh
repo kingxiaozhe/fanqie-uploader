@@ -7,7 +7,7 @@ echo "▶ 内容脚本逻辑测试"
 node "$DIR/logic.test.cjs"
 
 # 基于 playwright 的 UI/集成测试（按需逐个跑）
-UI_TESTS=(popup-ui.test.cjs import-ui.test.cjs perbook.test.cjs selftest.test.cjs)
+UI_TESTS=(popup-ui.test.cjs import-ui.test.cjs perbook.test.cjs selftest.test.cjs wakeup.test.cjs)
 
 # 定位 playwright：项目已装则直接用，否则尝试 npx 缓存
 PW_NODE_PATH=""
@@ -32,6 +32,10 @@ for t in "${UI_TESTS[@]}"; do
   if [ -n "$PW_NODE_PATH" ]; then
     NODE_PATH="$PW_NODE_PATH" node "$DIR/$t"
   else
-    node "$DIR/$t"
+    if [ "$t" = "wakeup.test.cjs" ]; then
+      SELECT=fixed node "$DIR/$t"
+    else
+      node "$DIR/$t"
+    fi
   fi
 done

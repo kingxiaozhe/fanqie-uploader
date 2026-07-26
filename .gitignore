@@ -5,6 +5,10 @@ dist/
 *.crx
 output/
 
+# 测试期软链：本地 jsdom 装到 /tmp 再软链进项目（wakeup.test.cjs 用）。
+# 克隆完执行 `npm install --save-dev jsdom` 后即可，不再依赖软链条目。
+.jsdom-deps
+
 # cm:ai 工作流运行时状态（非产物，不入库）
 .cm-status.json
 .cm-specs-status
