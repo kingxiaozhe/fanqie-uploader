@@ -111,7 +111,7 @@ async function appendLog(src, text) {
 
 // ---- 开始上传：把会话存进 storage，打开番茄作者后台 ----
 async function handleStartUpload(data, sendResponse) {
-  const { tasks, sessionId, settings, folderName } = data;
+  const { tasks, sessionId, settings, folderName, sourceTabId } = data;
   await chrome.storage.local.remove("upload_control"); // 清除上次的"停止"标记
   await appendLog("system", `▶▶ 新批次开始：${tasks?.length || 0} 章 | 设置 ${JSON.stringify(settings || {})}`);
   await chrome.storage.local.set({ upload_autostart: true }); // 标记"刚点开始"，让调度器自动跑而非询问续传
@@ -128,11 +128,28 @@ async function handleStartUpload(data, sendResponse) {
     },
   });
 
-  // 找一个已打开的番茄作者标签页，没有就新建
-  const existing = (await chrome.tabs.query({ url: "https://fanqienovel.com/main/writer/*" }))[0];
-  const tab = existing
-    ? (await chrome.tabs.update(existing.id, { active: true }), existing)
-    : await chrome.tabs.create({ url: FANQIE_WRITER, active: true });
+  // 优先回到 popup 打开前的活动 writer 标签页，避免多个 writer/publish 标签页时
+  // query()[0] 命中错误页面；无效或非 writer 标签页时才回退到已有 writer 页/新建后台页。
+  let tab = null;
+  if (sourceTabId) {
+    try {
+      const candidate = await chrome.tabs.get(sourceTabId);
+      if (/^https:\/\/fanqienovel\.com\/main\/writer\//.test(candidate.url || "")) tab = candidate;
+    } catch (_) {}
+  }
+  if (!tab) {
+    const existing = (await chrome.tabs.query({ url: "https://fanqienovel.com/main/writer/*" }))[0];
+    tab = existing
+      ? (await chrome.tabs.update(existing.id, { active: true }), existing)
+      : await chrome.tabs.create({ url: FANQIE_WRITER, active: true });
+  } else {
+    await chrome.tabs.update(tab.id, { active: true });
+  }
+
+  // #20260726 修复：向目标 tab 主动发送 PICKUP_SESSION 唤醒 uploader。
+  // 新建标签页时 content script 尚未就绪，sendMessage 会 reject：catch 静默吞掉，
+  // 改由 uploader 的 init() 在 storage 看到 upload_autostart 时自然再触发一次。
+  try { await chrome.tabs.sendMessage(tab.id, { type: "PICKUP_SESSION" }); } catch (_) {}
 
   sendResponse({
     success: true,

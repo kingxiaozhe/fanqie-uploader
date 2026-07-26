@@ -47,6 +47,16 @@
         getPublishedChapters().then((list) => sendResponse(list || [])).catch(() => sendResponse([]));
         return true; // 异步响应，保持通道开启
       }
+      // #20260726 修复：background 写完 upload_session 后向目标 tab 主动唤醒 uploader。
+      // 之前只 tabs.update 不发消息，典型用户流程（标签页一直可见）下 visibilitychange 不 fire、
+      // MutationObserver 也不 fire，session 缓存永不刷新 + upload_autostart 标记死锁。
+      if (msg.type === "PICKUP_SESSION") {
+        pickupSessionFromStorage().then(async (swapped) => {
+          if (swapped) await detectAndAct();
+          sendResponse({ success: true, swapped });
+        }).catch((e) => sendResponse({ success: false, error: String(e?.message || e) }));
+        return true;
+      }
       if (msg.type === "TASK_DONE") onTaskDone(msg.taskId, msg.rateLimited);
       else if (msg.type === "TASK_FAILED") onTaskFailed(msg.taskId, msg.submitted, msg.reason, msg.detail, msg.rateLimited);
       else if (msg.type === "TASK_STOPPED") onTaskStopped(msg.taskId);
@@ -71,7 +81,13 @@
     // 标签页从后台切到前台时补判一次：若用户在后台打开了章节管理页（此时 visibilityState=hidden，
     // 续传询问被跳过），切回来变可见时再触发一次询问。busy/resumePrompted 会防止重复或干扰在跑的批次。
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") detectAndAct();
+      if (document.visibilityState === "visible") {
+        // visibilitychange 触发时也兜底重读 session：典型场景（标签页一直可见）靠 background
+        // 推送 PICKUP_SESSION 唤醒；这条是 PICKUP_SESSION 未到达的兜底——SPA 切到章节管理页后
+        // 路由变化也会触发 detectAndAct，但若 storage 已经被 popup 改了、原 session 仍空，
+        // 此处必须刷新缓存才能让 !session guard 之后的 upload_autostart 消费路径可达。
+        pickupSessionFromStorage().finally(() => detectAndAct());
+      }
     });
 
     detectAndAct();
@@ -205,6 +221,21 @@
     return latest ? new Date(latest) : null;
   }
 
+  // #20260726 修复：startUpload 触发链依赖此判定。uploader 持有内存 session 缓存，
+  // background 推送 PICKUP_SESSION（或 detectAndAct 兜底重读）+ 此函数共同决定
+  // 是否把 module-scope session 替换为 storage 里新批次。返回 true 时调用方需：
+  // 1) 同步替换 session；2) 清 watchdog/awaitingTaskId；3) 重置 resumePrompted = false。
+  // busy 或 uploading 时拒绝踢：在跑的旧批被新批瞬移会导致看门狗/TASK_DONE 引用错对象。
+  function shouldSwapSession(current, stored, opts) {
+    const busy = !!opts?.busy;
+    if (!stored) return false;
+    if (!current) return true;
+    if (stored.sessionId && current.sessionId && stored.sessionId === current.sessionId) return false;
+    if (busy) return false;
+    if (current.status === "uploading") return false;
+    return true;
+  }
+
   // 扫描章节管理页表格，找出"发布时间"列里最晚的日期
   function findLatestScheduledDate() {
     let latest = null;
@@ -323,6 +354,23 @@
     busy = false;
     setIndicator("🔁 重发失败章节…", "info");
     detectAndAct();
+  }
+
+  // #20260726 修复：从 storage 重读会话，遵循 shouldSwapSession 不变量。
+  // 被调用点 1：PICKUP_SESSION 消息（background 主动推送，主路径）
+  // 被调用点 2：visibilitychange 触发时的兜底（PICKUP_SESSION 未到达的备用路径）
+  // 返回 true 表示本实例成功接管新会话（外层应当调 detectAndAct 走 upload_autostart 消费）。
+  async function pickupSessionFromStorage() {
+    const { upload_session: stored } = await chrome.storage.local.get("upload_session");
+    if (!stored) return false;
+    if (!shouldSwapSession(session, stored, { busy })) return false;
+    // 接管：清掉旧批的运行态（看门狗/当前任务/续传询问标志），把新会话挂上。
+    // busy 已在 shouldSwapSession 守好，这里只重置非 session 自身的状态机变量。
+    clearWatchdog();
+    awaitingTaskId = null;
+    resumePrompted = false;
+    session = stored;
+    return true;
   }
 
   // #2.1 发布器检测到风控（验证码/账号异常）→ 暂停整批并桌面告警，绝不硬闯

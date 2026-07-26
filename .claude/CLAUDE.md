@@ -9,7 +9,7 @@
 - 包管理: 无（无 package.json；playwright 仅测试时按需 npx）
 - 版本控制: remote（origin → kingxiaozhe/fanqie-uploader，主分支 master）
 - 交付形态: Chrome 浏览器扩展（桌面）
-- 业务地图: 跳过(小项目,源码仅11个)   <!-- codebase-context 判定结果，/cm:prd 据此行动不再重复询问 -->
+- 业务地图: 跳过(小项目,源码仅21个)   <!-- codebase-context 判定结果，/cm:prd 据此行动不再重复询问 -->
 
 ## 常用命令
 

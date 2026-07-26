@@ -468,9 +468,16 @@ async function onStart() {
     return;
   }
   const sessionId = "s_" + cryptoId();
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const resp = await chrome.runtime.sendMessage({
     type: "START_UPLOAD",
-    data: { tasks: selected, sessionId, settings: collectSettings(), folderName },
+    data: {
+      tasks: selected,
+      sessionId,
+      settings: collectSettings(),
+      folderName,
+      sourceTabId: activeTab?.id,
+    },
   });
   alert(resp?.message || "上传会话已启动");
   window.close();
